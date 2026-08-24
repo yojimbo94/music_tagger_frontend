@@ -4,8 +4,11 @@ import { resolvePlaybackId } from '../../utils/media'
 import ChoiceCard from './ChoiceCard'
 import SearchAnswer from './SearchAnswer'
 
-function gridCols(count) {
-  if (count <= 4) return 'grid-cols-1 sm:grid-cols-2'
+function gridCols(count, large) {
+  // En grand format, on reste sur 2 colonnes max même avec beaucoup de choix
+  // (3 colonnes rendrait les cartes trop petites pour que l'agrandissement ait un sens)
+  // — même règle que BlindTestGame.jsx en solo.
+  if (large || count <= 4) return 'grid-cols-1 sm:grid-cols-2'
   return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
 }
 
@@ -21,7 +24,7 @@ function gridCols(count) {
  * repart d'un état local frais sans avoir besoin d'un effect pour le
  * réinitialiser explicitement.
  */
-function MultiplayerGame({ question, mode, searchPool, myPid, progress, revealData, onAnswer }) {
+function MultiplayerGame({ question, mode, large, searchPool, myPid, progress, revealData, onAnswer }) {
   const [selectedId, setSelectedId] = useState(null)
   const [timeLeft, setTimeLeft] = useState(() => (
     question.deadline ? Math.max(0, question.deadline - Date.now() / 1000) : null
@@ -101,13 +104,14 @@ function MultiplayerGame({ question, mode, searchPool, myPid, progress, revealDa
       {mode === 'search' ? (
         <SearchAnswer pool={searchPool} disabled={answered || revealed} onSelect={handleAnswer} />
       ) : (
-        <div className={`grid ${gridCols(question.choices.length)} gap-3`}>
+        <div className={`grid ${gridCols(question.choices.length, large)} gap-3`}>
           {question.choices.map((choice) => (
             <ChoiceCard
               key={choice.id}
               choice={choice}
               state={choiceState(choice.id)}
               disabled={answered || revealed}
+              large={large}
               onClick={() => handleAnswer(choice.id)}
             />
           ))}

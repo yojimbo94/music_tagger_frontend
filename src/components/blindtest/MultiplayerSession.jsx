@@ -27,6 +27,7 @@ function MultiplayerSession({ initialCode = '', hostToken = null, onExit }) {
   const [pid, setPid] = useState(null)
   const [participants, setParticipants] = useState([])
   const [mode, setMode] = useState('track')
+  const [largeChoices, setLargeChoices] = useState(false)
   const [searchPool, setSearchPool] = useState([])
   const [question, setQuestion] = useState(null)
   const [progress, setProgress] = useState(null)
@@ -89,6 +90,7 @@ function MultiplayerSession({ initialCode = '', hostToken = null, onExit }) {
       storePid(trimmedCode, data.pid)
       setParticipants(data.participants || [])
       setMode(data.mode)
+      setLargeChoices(!!data.large_choices)
       setSearchPool(data.search_pool || [])
       if (data.state === 'finished') {
         setPhase('finished')
@@ -252,6 +254,7 @@ function MultiplayerSession({ initialCode = '', hostToken = null, onExit }) {
             key={question.id}
             question={question}
             mode={mode}
+            large={largeChoices}
             searchPool={searchPool}
             myPid={pid}
             progress={progress}

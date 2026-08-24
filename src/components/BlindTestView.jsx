@@ -221,6 +221,7 @@ function BlindTestView() {
         choices_count: nextSettings.choicesCount,
         info_fields: nextSettings.infoFields,
         show_cover: nextSettings.showCover,
+        large_choices: nextSettings.largeChoices,
         max_response_seconds: nextSettings.maxResponseSeconds,
       })
       setMpSession({ code: data.code, hostToken: data.host_token })
