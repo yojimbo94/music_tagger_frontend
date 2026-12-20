@@ -1,25 +1,62 @@
-# React + Vite
+# Music Tagger (interface)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Interface React de Music Tagger : liste des titres et de leurs correspondances
+Discogs, édition des tags, gestion des playlists, historique des traitements et
+blind test (solo ou multijoueur).
 
-Currently, two official plugins are available:
+Elle a besoin du serveur `yojimbo94/music_tagger`, dans un dépôt séparé. Commencer
+par installer ce serveur en suivant son README.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Lancer en local
 
-## React Compiler
+Prérequis : Node.js 20.19 ou plus récent (version 22.12 minimum pour Node 22).
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```bash
+git clone https://github.com/yojimbo94/music_tagger_frontend.git
+cd music_tagger_frontend
+npm ci
+npm run dev        # http://localhost:5173
+```
 
-## Expanding the ESLint configuration
+Se connecter avec le compte admin créé lors de l'installation du serveur.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+L'interface appelle `http://127.0.0.1:5000` par défaut. Pour utiliser un autre
+serveur, créer un fichier `.env.local` (ignoré par git) :
 
-## Auth
+```
+VITE_API_URL=https://adresse-du-serveur
+```
 
-L'app se connecte à l'API `music_tagger` via `VITE_API_URL` (défaut :
-`http://127.0.0.1:5000`). Toutes les requêtes et la connexion Socket.IO
-envoient le JWT obtenu à `/auth/login` (compte admin unique, configuré côté
-serveur — voir `AUTH.md` dans `music_tagger`). Le token d'accès est rafraîchi
-automatiquement en arrière-plan ; une session expirée (refresh token invalide)
-ramène sur l'écran de connexion.
+Le serveur doit autoriser l'adresse de l'interface dans sa variable `CORS_ORIGINS`.
+`http://localhost:5173` l'est déjà par défaut.
+
+## Commandes
+
+| Commande | Rôle |
+|---|---|
+| `npm run dev` | serveur de développement |
+| `npm run lint` | vérification du code |
+| `npm run build` | version de production, dans `dist/` |
+| `npm run preview` | affiche la version de production en local |
+
+## Organisation du code
+
+| Dossier | Contenu |
+|---|---|
+| `src/api/client.js` | tous les appels au serveur et le renouvellement de session |
+| `src/components/` | écrans et composants ; le blind test est dans `blindtest/` |
+| `src/context/` | session de l'utilisateur, notifications, traitement en cours |
+| `src/hooks/` | Socket.IO et lecteurs Spotify / YouTube |
+
+## Mise en ligne
+
+**Chaque push sur `main` publie le site** sur GitHub Pages
+(`.github/workflows/deploy.yml`). Pour une nouvelle installation :
+
+1. **Settings > Pages > Source** : choisir *GitHub Actions*.
+2. **Settings > Secrets and variables > Actions > Variables** : créer `VITE_API_URL`
+   avec l'adresse publique du serveur.
+3. Ajouter `https://<utilisateur>.github.io` à `CORS_ORIGINS` côté serveur.
+
+Si le dépôt porte un autre nom, modifier `base` dans `vite.config.js` : le site est
+servi sous `/<nom_du_depot>/`.

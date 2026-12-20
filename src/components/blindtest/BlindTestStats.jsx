@@ -69,8 +69,13 @@ function BlindTestStats({ role }) {
   const [loading, setLoading] = useState(true)
   const { addNotification } = useApp()
 
-  useEffect(() => {
+  const selectMode = (key) => {
+    if (key === mode) return
     setLoading(true)
+    setMode(key)
+  }
+
+  useEffect(() => {
     getBlindTestStats(mode || undefined)
       .then(setStats)
       .catch((err) => addNotification('error', `Erreur: ${err.message}`))
@@ -83,7 +88,7 @@ function BlindTestStats({ role }) {
         <button
           key={tab.key}
           type="button"
-          onClick={() => setMode(tab.key)}
+          onClick={() => selectMode(tab.key)}
           className={`px-3 py-1.5 text-xs font-medium rounded-full transition-colors ${
             mode === tab.key
               ? 'bg-blue-100 text-blue-700'
