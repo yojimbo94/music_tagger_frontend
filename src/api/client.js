@@ -168,8 +168,24 @@ export function getProcessingRunTracks(runId) {
 
 // Recommandations Discogs (« playlist du jour ») d'un passage : un élément par
 // titre trouvé, `recommendations` null tant qu'elles ne sont pas générées.
+// Renvoie { seeds, playlists } : `playlists`, les playlists du jour de ce passage
+// (actives, remplacées par une nuit plus récente, ou supprimées).
 export function getRunRecommendations(runId) {
-  return request(`/api/processing/runs/${runId}/recommendations`).then((d) => d.seeds || [])
+  return request(`/api/processing/runs/${runId}/recommendations`)
+    .then((d) => ({ seeds: d.seeds || [], playlists: d.playlists || [] }))
+}
+
+// Crée ou recrée la playlist du jour (admin). mode : 'mix' | 'spotify' | 'ytmusic'.
+export function publishRunPlaylists(runId, mode = 'mix') {
+  return request(`/api/processing/runs/${runId}/playlists`, {
+    method: 'POST',
+    body: JSON.stringify({ mode })
+  })
+}
+
+// Vide la playlist sur Spotify / YouTube Music (admin) ; l'historique reste.
+export function deleteRecoPlaylist(playlistId) {
+  return request(`/api/reco-playlists/${playlistId}`, { method: 'DELETE' })
 }
 
 // Relance la recherche Spotify / YouTube Music des recommandations d'un titre (admin).

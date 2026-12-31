@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ExternalLink, Loader2, RefreshCw } from 'lucide-react'
-import { generateRecommendations, getRunRecommendations, matchRecommendations } from '../api/client'
+import {
+  deleteRecoPlaylist, generateRecommendations, getRunRecommendations, matchRecommendations, publishRunPlaylists,
+} from '../api/client'
 import { useApp } from '../context/AppContext'
 
 function formatDuration(seconds) {
@@ -26,7 +28,7 @@ const MATCH_STYLE = {
 
 // Résultat de la recherche d'un titre sur un service : trouvé (avec le score de
 // confiance), douteux (à vérifier), introuvable, ou pas encore cherché.
-function MatchBadge({ label, match }) {
+function MatchBadge({ label, match, inPlaylist }) {
   if (!match) {
     return <span className="rounded border border-dashed border-gray-200 px-1.5 py-0.5 text-[11px] text-gray-300">{label} …</span>
   }
@@ -36,8 +38,9 @@ function MatchBadge({ label, match }) {
   const found = match.title ? `${match.artists || ''} – ${match.title}${match.kind === 'video' ? ' (vidéo)' : ''}` : null
   const tooltip = match.status === 'not_found'
     ? (found ? `Meilleur résultat, écarté : ${found} (${match.score ?? 0} %)` : 'Aucun résultat')
-    : `${match.status === 'doubtful' ? 'À vérifier' : 'Trouvé'} : ${found}`
-  const className = `rounded border px-1.5 py-0.5 text-[11px] whitespace-nowrap ${MATCH_STYLE[match.status]}`
+    : `${match.status === 'doubtful' ? 'À vérifier' : 'Trouvé'} : ${found}${inPlaylist ? ' — dans la playlist du jour' : ''}`
+  const className = `rounded border px-1.5 py-0.5 text-[11px] whitespace-nowrap ${
+    inPlaylist ? 'border-green-600 bg-green-600 text-white' : MATCH_STYLE[match.status]}`
   return match.url && match.status !== 'not_found' ? (
     <a href={match.url} target="_blank" rel="noopener noreferrer" title={tooltip} className={`${className} hover:underline`}>{text}</a>
   ) : (
@@ -68,7 +71,9 @@ function RecommendationRow({ item }) {
         </div>
         <div className="truncate text-xs text-gray-500" title={details}>{details}</div>
         <div className="mt-1 flex flex-wrap gap-1">
-          {SERVICES.map((s) => <MatchBadge key={s.key} label={s.label} match={item.matches?.[s.key]} />)}
+          {SERVICES.map((s) => (
+            <MatchBadge key={s.key} label={s.label} match={item.matches?.[s.key]} inPlaylist={item.in_playlists?.includes(s.key)} />
+          ))}
         </div>
       </div>
       {item.discogs_url && (
@@ -191,21 +196,113 @@ function SeedCard({ seed, isAdmin, busy, onGenerate, onMatch }) {
   )
 }
 
+const MODES = [
+  { value: 'mix', label: 'Mix', title: 'Chaque titre sur le service du titre qui l’a inspiré, sinon sur l’autre' },
+  { value: 'spotify', label: 'Tout sur Spotify', title: 'Seulement les titres trouvés sur Spotify' },
+  { value: 'ytmusic', label: 'Tout sur YouTube Music', title: 'Seulement les titres trouvés sur YouTube Music' },
+]
+
+const SERVICE_LABEL = { spotify: 'Spotify', ytmusic: 'YouTube Music' }
+
+function formatDay(iso) {
+  return iso ? new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
+}
+
+// Playlists du jour publiées pour ce passage : celles en place (avec lien et
+// suppression), puis l'historique (remplacées par une nuit plus récente, ou
+// supprimées). L'admin peut (re)créer selon la répartition choisie.
+function PlaylistsPanel({ playlists, isAdmin, canPublish, onPublish, onDelete, working }) {
+  const [mode, setMode] = useState('mix')
+  const active = playlists.filter((p) => p.status === 'active')
+  const ended = playlists.filter((p) => p.status !== 'active')
+
+  return (
+    <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm space-y-3">
+      <div className="text-sm font-medium text-gray-900">Playlists</div>
+      {active.length === 0 ? (
+        <p className="text-sm text-gray-500">
+          {ended.length > 0 ? 'Plus de playlist en place pour ce passage.' : 'Pas encore de playlist pour ce passage.'}
+        </p>
+      ) : (
+        <div className="space-y-1.5">
+          {active.map((p) => (
+            <div key={p.id} className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-medium text-gray-900">{SERVICE_LABEL[p.service]}</span>
+              <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:text-blue-700 flex items-center gap-1">
+                {p.name} <ExternalLink className="h-3 w-3" />
+              </a>
+              <span className="text-gray-500">{p.track_count} titre{p.track_count > 1 ? 's' : ''}</span>
+              {p.mode !== 'mix' && <span className="text-xs text-gray-400">({MODES.find((m) => m.value === p.mode)?.label})</span>}
+              {isAdmin && (
+                <button
+                  type="button"
+                  disabled={working}
+                  onClick={() => onDelete(p)}
+                  className="ml-auto text-xs text-red-600 hover:text-red-700 disabled:opacity-50"
+                  title="Vide la playlist sur le service (l’emplacement est libéré)"
+                >
+                  Supprimer
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {ended.length > 0 && (
+        <div className="text-xs text-gray-400 space-y-0.5">
+          {ended.map((p) => (
+            <div key={p.id}>
+              {SERVICE_LABEL[p.service]} · {p.name} · {p.track_count} titre{p.track_count > 1 ? 's' : ''} ·{' '}
+              {p.status === 'replaced' ? 'remplacée' : 'supprimée'} le {formatDay(p.ended_at)}
+            </div>
+          ))}
+        </div>
+      )}
+      {isAdmin && canPublish && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3">
+          <select
+            value={mode}
+            onChange={(e) => setMode(e.target.value)}
+            disabled={working}
+            className="rounded-md border border-gray-300 px-2 py-1 text-sm"
+          >
+            {MODES.map((m) => <option key={m.value} value={m.value} title={m.title}>{m.label}</option>)}
+          </select>
+          <button
+            type="button"
+            disabled={working}
+            onClick={() => onPublish(mode)}
+            className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 flex items-center gap-1"
+          >
+            {working && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {active.length > 0 ? 'Recréer la playlist' : 'Créer la playlist'}
+          </button>
+          <span className="text-xs text-gray-400">
+            Seuls les titres trouvés y vont. 5 playlists par service : la plus ancienne cède sa place.
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /**
  * « Playlist du jour » d'un passage : les recommandations Discogs de chaque
  * titre trouvé (4 du même artiste, 4 du même label), avec leur provenance.
  */
 function RunRecommendations({ runId, isAdmin }) {
   const { addNotification } = useApp()
-  const [seeds, setSeeds] = useState(null)
+  const [data, setData] = useState(null) // { seeds, playlists }
   const [busy, setBusy] = useState(() => new Set())
+  const [working, setWorking] = useState(false)
+  const seeds = data?.seeds ?? null
 
   const load = useCallback(() => getRunRecommendations(runId), [runId])
 
   useEffect(() => {
     let cancelled = false
     load()
-      .then((data) => { if (!cancelled) setSeeds(data) })
+      .then((d) => { if (!cancelled) setData(d) })
       .catch((err) => addNotification('error', `Erreur: ${err.message}`))
     return () => { cancelled = true }
   }, [load, addNotification])
@@ -216,7 +313,7 @@ function RunRecommendations({ runId, isAdmin }) {
     setMatching(releaseId)
     try {
       await matchRecommendations(releaseId)
-      setSeeds(await load())
+      setData(await load())
     } catch (err) {
       addNotification('error', `Recherche : ${err.message}`)
     } finally {
@@ -234,7 +331,7 @@ function RunRecommendations({ runId, isAdmin }) {
         addNotification('error', `Recommandations : ${err.message}`)
       }
       try {
-        setSeeds(await load())
+        setData(await load())
       } catch {
         // la liste sera rechargée au prochain affichage
       }
@@ -259,6 +356,35 @@ function RunRecommendations({ runId, isAdmin }) {
         Aucun titre trouvé pendant ce passage : pas de playlist du jour.
       </div>
     )
+  }
+
+  const publish = async (mode) => {
+    setWorking(true)
+    try {
+      const result = await publishRunPlaylists(runId, mode)
+      for (const [service, r] of Object.entries(result)) {
+        if (r.status === 'published') addNotification('success', `${SERVICE_LABEL[service]} : ${r.name} (${r.count} titres)`)
+        if (r.status === 'error') addNotification('error', `${SERVICE_LABEL[service]} : ${r.error}`)
+      }
+      setData(await load())
+    } catch (err) {
+      addNotification('error', `Playlist : ${err.message}`)
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  const remove = async (playlist) => {
+    if (!window.confirm(`Vider « ${playlist.name} » sur ${SERVICE_LABEL[playlist.service]} ?`)) return
+    setWorking(true)
+    try {
+      await deleteRecoPlaylist(playlist.id)
+      setData(await load())
+    } catch (err) {
+      addNotification('error', `Suppression : ${err.message}`)
+    } finally {
+      setWorking(false)
+    }
   }
 
   const missing = seeds.filter((s) => s.recommendations?.status !== 'done').map((s) => s.release_id)
@@ -288,6 +414,14 @@ function RunRecommendations({ runId, isAdmin }) {
           </button>
         )}
       </div>
+      <PlaylistsPanel
+        playlists={data.playlists}
+        isAdmin={isAdmin}
+        canPublish={SERVICES.some((sv) => foundOn(sv.key) > 0)}
+        onPublish={publish}
+        onDelete={remove}
+        working={working}
+      />
       {seeds.map((seed) => (
         <SeedCard
           key={seed.release_id}
