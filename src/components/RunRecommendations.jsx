@@ -277,9 +277,6 @@ function PlaylistsPanel({ playlists, isAdmin, canPublish, onPublish, onDelete, w
             {working && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {active.length > 0 ? 'Recréer la playlist' : 'Créer la playlist'}
           </button>
-          <span className="text-xs text-gray-400">
-            Seuls les titres trouvés y vont. 5 playlists par service : la plus ancienne cède sa place.
-          </span>
         </div>
       )}
     </div>
