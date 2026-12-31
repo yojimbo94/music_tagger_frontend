@@ -3,6 +3,7 @@ import { useHiddenPlayer } from '../../hooks/useHiddenPlayer'
 import { resolvePlaybackId } from '../../utils/media'
 import ChoiceCard from './ChoiceCard'
 import SearchAnswer from './SearchAnswer'
+import PlaybackStatus from './PlaybackStatus'
 import { Volume2, VolumeX } from 'lucide-react'
 
 const REVEAL_DELAY_MS = 2200
@@ -20,8 +21,10 @@ function gridCols(count, large) {
  * parent) : chaque question repart d'un état local frais (pas besoin d'un effect
  * pour "réinitialiser" quoi que ce soit au changement de question).
  */
-function QuestionRunner({ question, settings, player, searchPool, onAnswered }) {
+function QuestionRunner({ question, settings, player, playbackStatus, searchPool, onAnswered }) {
   const [selectedId, setSelectedId] = useState(null)
+  // Identifiant illisible : rien n'est envoyé au lecteur, on le signale tout de suite.
+  const playbackMissing = !resolvePlaybackId(question.playback.source, question.playback.source_track_id)
   const [answered, setAnswered] = useState(false)
   const [timeLeft, setTimeLeft] = useState(settings.maxResponseSeconds || 0)
 
@@ -122,8 +125,11 @@ function QuestionRunner({ question, settings, player, searchPool, onAnswered }) 
         <p className="text-gray-500 text-sm">
           {settings.mode === 'year' ? 'De quelle année est ce titre ?' : 'Quel est ce titre ?'}
         </p>
-        {answered && (
-          <div className="mt-3 text-sm text-gray-700 animate-fadeIn">
+        {/* Emplacement de hauteur fixe : l'état de lecture, puis la réponse à
+            sa place une fois répondu — rien ne bouge en dessous. */}
+        <div className="mt-3 min-h-[2.75rem]">
+        {answered ? (
+          <div className="text-sm text-gray-700 animate-fadeIn">
             <span className={`font-medium ${settings.mode === 'search' ? (selectedId === question.correct_choice_id ? 'text-green-600' : 'text-red-600') : ''}`}>
               {settings.mode === 'search' && (selectedId === question.correct_choice_id ? '✓ ' : '✗ ')}
               {question.reveal.title}
@@ -145,16 +151,23 @@ function QuestionRunner({ question, settings, player, searchPool, onAnswered }) 
               </a>
             )}
           </div>
+        ) : (
+          <PlaybackStatus status={playbackStatus} missing={playbackMissing} />
         )}
-        {!answered && (
-          <button
-            type="button"
-            onClick={handleSkip}
-            className="mt-3 text-xs text-gray-400 hover:text-gray-600 underline"
-          >
-            Passer (bug de son)
-          </button>
-        )}
+        </div>
+        {/* Toujours rendu (invisible après réponse) pour garder la même hauteur. */}
+        <button
+          type="button"
+          onClick={handleSkip}
+          disabled={answered}
+          className={`h-7 ${answered ? 'invisible' : ''} ${
+            playbackMissing || ['error', 'stalled'].includes(playbackStatus.state)
+              ? 'px-3 rounded-md bg-gray-800 text-white text-xs font-medium hover:bg-gray-700'
+              : 'text-xs text-gray-400 hover:text-gray-600 underline'
+          }`}
+        >
+          Passer (bug de son)
+        </button>
       </div>
 
       {/* Réponse */}
@@ -185,7 +198,7 @@ function BlindTestGame({ questions, settings, searchPool, onFinish, onAbort }) {
   const [volume, setVolume] = useState(settings.volume)
   const [muted, setMuted] = useState(false)
 
-  const player = useHiddenPlayer(settings.volume)
+  const { controls: player, status: playbackStatus } = useHiddenPlayer(settings.volume)
   const total = questions.length
   const question = questions[index]
 
@@ -258,6 +271,7 @@ function BlindTestGame({ questions, settings, searchPool, onFinish, onAbort }) {
         question={question}
         settings={settings}
         player={player}
+        playbackStatus={playbackStatus}
         searchPool={searchPool}
         onAnswered={handleAnswered}
       />
@@ -276,6 +290,7 @@ function BlindTestGame({ questions, settings, searchPool, onFinish, onAbort }) {
           className="w-40 accent-blue-600"
         />
       </div>
+
     </div>
   )
 }

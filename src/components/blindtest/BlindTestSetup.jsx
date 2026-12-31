@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getBlindTestConfig, resolveExternalPlaylist, getCachedExternalPlaylists, getCachedExternalTracks } from '../../api/client'
 import TagPicker from '../TagPicker'
+import NumberField from '../NumberField'
 import { Loader2, Plus, X, RefreshCw, Database } from 'lucide-react'
 
 const SOURCES = [
@@ -18,6 +19,8 @@ const DEFAULT_SETTINGS = {
   sources: ['spotify', 'ytmusic'],
   styles: [],
   genres: [],
+  excludeStyles: [],
+  excludeGenres: [],
   mode: 'track',
   questionCount: 10,
   choicesCount: 4,
@@ -31,6 +34,34 @@ const DEFAULT_SETTINGS = {
 
 function SectionLabel({ children }) {
   return <div className="text-sm font-medium text-gray-700 mb-2">{children}</div>
+}
+
+function IncludeExcludePicker({ label, include, exclude, suggestions, onChange, noun }) {
+  const setInclude = (next) => onChange(next, exclude.filter((v) => !next.includes(v)))
+  const setExclude = (next) => onChange(include.filter((v) => !next.includes(v)), next)
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <div>
+        <SectionLabel>{label} à garder (vide = tous)</SectionLabel>
+        <TagPicker
+          value={include}
+          onChange={setInclude}
+          suggestions={suggestions}
+          placeholder={`Garder un ${noun}...`}
+        />
+      </div>
+      <div>
+        <SectionLabel>{label} à écarter</SectionLabel>
+        <TagPicker
+          value={exclude}
+          onChange={setExclude}
+          suggestions={suggestions}
+          placeholder={`Écarter un ${noun}...`}
+          tone="red"
+        />
+      </div>
+    </div>
+  )
 }
 
 let nextPlaylistRowId = 0
@@ -185,7 +216,7 @@ function ExternalPlaylistPicker({
   )
 }
 
-function BlindTestSetup({ onStart, starting, error }) {
+function BlindTestSetup({ onStart, starting, error, multiplayer = false, onMultiplayerChange }) {
   const [availableStyles, setAvailableStyles] = useState([])
   const [availableGenres, setAvailableGenres] = useState([])
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
@@ -354,6 +385,31 @@ function BlindTestSetup({ onStart, starting, error }) {
       )}
 
       <div className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm space-y-6">
+        {/* Solo ou session multijoueur (code à partager). Un visiteur ne crée pas
+            de session : choisir le multijoueur lui ouvre l'écran pour en rejoindre une
+            (cf. BlindTestView). */}
+        {onMultiplayerChange && (
+          <div>
+            <SectionLabel>Partie</SectionLabel>
+            <div className="flex gap-2">
+              {[{ value: false, label: 'Solo' }, { value: true, label: 'Session multijoueur' }].map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  onClick={() => onMultiplayerChange(o.value)}
+                  className={`flex-1 px-3 py-2 rounded-md border text-sm transition-colors ${
+                    multiplayer === o.value
+                      ? 'bg-blue-600 border-blue-600 text-white'
+                      : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Type de manche */}
         <div>
           <SectionLabel>Type de manche</SectionLabel>
@@ -420,27 +476,26 @@ function BlindTestSetup({ onStart, starting, error }) {
               </div>
             </div>
 
-            {/* Styles */}
-            <div>
-              <SectionLabel>Styles (vide = tous)</SectionLabel>
-              <TagPicker
-                value={settings.styles}
-                onChange={(styles) => setSettings((s) => ({ ...s, styles }))}
-                suggestions={availableStyles}
-                placeholder="Ajouter un style..."
-              />
-            </div>
-
-            {/* Genres */}
-            <div>
-              <SectionLabel>Genres (vide = tous)</SectionLabel>
-              <TagPicker
-                value={settings.genres}
-                onChange={(genres) => setSettings((s) => ({ ...s, genres }))}
-                suggestions={availableGenres}
-                placeholder="Ajouter un genre..."
-              />
-            </div>
+            {/* Styles et genres : à garder (vide = tous) puis à écarter. Un
+                titre qui porte un seul style/genre écarté est retiré, même s'il
+                correspond aussi à la sélection. Une valeur ne peut pas être à la
+                fois gardée et écartée : la choisir d'un côté la retire de l'autre. */}
+            <IncludeExcludePicker
+              label="Styles"
+              include={settings.styles}
+              exclude={settings.excludeStyles}
+              suggestions={availableStyles}
+              onChange={(styles, excludeStyles) => setSettings((s) => ({ ...s, styles, excludeStyles }))}
+              noun="style"
+            />
+            <IncludeExcludePicker
+              label="Genres"
+              include={settings.genres}
+              exclude={settings.excludeGenres}
+              suggestions={availableGenres}
+              onChange={(genres, excludeGenres) => setSettings((s) => ({ ...s, genres, excludeGenres }))}
+              noun="genre"
+            />
           </>
         )}
 
@@ -486,8 +541,8 @@ function BlindTestSetup({ onStart, starting, error }) {
           </div>
         </div>
 
-        {/* Indice pochette floutée (mode search uniquement) */}
-        {settings.mode === 'search' && (
+        {/* Indice pochette floutée (mode search uniquement, solo : le multijoueur ne l'affiche pas) */}
+        {settings.mode === 'search' && !multiplayer && (
           <div>
             <SectionLabel>Facilité</SectionLabel>
             <label className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-gray-300 text-sm text-gray-600 cursor-pointer hover:bg-gray-50 w-fit">
@@ -553,24 +608,22 @@ function BlindTestSetup({ onStart, starting, error }) {
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Nombre de manches</label>
-            <input
-              type="number"
+            <NumberField
               min={1}
               max={100}
               value={settings.questionCount}
-              onChange={(e) => setSettings((s) => ({ ...s, questionCount: Number(e.target.value) || 1 }))}
+              onChange={(questionCount) => setSettings((s) => ({ ...s, questionCount }))}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           {settings.mode !== 'search' && (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Nombre de choix</label>
-              <input
-                type="number"
+              <NumberField
                 min={2}
                 max={8}
                 value={settings.choicesCount}
-                onChange={(e) => setSettings((s) => ({ ...s, choicesCount: Number(e.target.value) || 2 }))}
+                onChange={(choicesCount) => setSettings((s) => ({ ...s, choicesCount }))}
                 className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -579,18 +632,18 @@ function BlindTestSetup({ onStart, starting, error }) {
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Temps de réponse max (secondes, 0 = illimité)
             </label>
-            <input
-              type="number"
+            <NumberField
               min={0}
               max={120}
               value={settings.maxResponseSeconds}
-              onChange={(e) => setSettings((s) => ({ ...s, maxResponseSeconds: Number(e.target.value) || 0 }))}
+              onChange={(maxResponseSeconds) => setSettings((s) => ({ ...s, maxResponseSeconds }))}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
         </div>
 
-        {/* Volume */}
+        {/* Volume (solo : en multijoueur chaque joueur a son propre lecteur) */}
+        {!multiplayer && (
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">
             Volume ({settings.volume}%)
@@ -604,6 +657,7 @@ function BlindTestSetup({ onStart, starting, error }) {
             className="w-full accent-blue-600"
           />
         </div>
+        )}
 
         <button
           onClick={() => onStart(
@@ -618,7 +672,7 @@ function BlindTestSetup({ onStart, starting, error }) {
             ? 'Préparation...'
             : sourceType === 'external' && externalTracks.length < 2
               ? 'Ajoute au moins une playlist avec 2 titres ou plus'
-              : 'Démarrer le blind test'}
+              : multiplayer ? 'Créer la session' : 'Démarrer le blind test'}
         </button>
       </div>
     </div>

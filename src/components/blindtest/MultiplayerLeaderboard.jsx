@@ -1,10 +1,15 @@
 function RecapRow({ entry }) {
-  const stateClass = entry.isCorrect ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'
+  const stateClass = entry.skipped
+    ? 'border-gray-200 bg-gray-50'
+    : entry.isCorrect ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'
 
   return (
     <div className={`flex items-center gap-3 rounded-lg border p-3 ${stateClass}`}>
-      <span className={`text-lg ${entry.isCorrect ? 'text-green-600' : 'text-red-600'}`}>
-        {entry.isCorrect ? '✓' : '✗'}
+      <span
+        className={`text-lg ${entry.skipped ? 'text-gray-400' : entry.isCorrect ? 'text-green-600' : 'text-red-600'}`}
+        title={entry.skipped ? 'Titre passé par le maître du jeu' : undefined}
+      >
+        {entry.skipped ? '⏭' : entry.isCorrect ? '✓' : '✗'}
       </span>
       {entry.reveal.image && (
         <img
@@ -19,6 +24,7 @@ function RecapRow({ entry }) {
         <div className="truncate text-xs text-gray-500">
           {entry.reveal.artist}
           {entry.reveal.year ? ` · ${entry.reveal.year}` : ''}
+          {entry.skipped ? ' · passé' : ''}
         </div>
       </div>
       {entry.reveal.url && (

@@ -190,7 +190,10 @@ function ResultsScreen({ result, onReplay, onNewSettings }) {
 }
 
 function BlindTestView() {
-  const [phase, setPhase] = useState('setup') // 'setup' | 'playing' | 'results' | 'stats' | 'multiplayer'
+  const [phase, setPhase] = useState('setup') // 'setup' | 'playing' | 'results' | 'stats'
+  // Option « Session multijoueur » des réglages : l'admin y crée une session,
+  // un visiteur (qui ne peut pas en créer) y rejoint celle d'un ami par son code.
+  const [multiplayer, setMultiplayer] = useState(false)
   const [settings, setSettings] = useState(null)
   const { role, isAdmin } = useAuth()
   const [questions, setQuestions] = useState([])
@@ -213,7 +216,11 @@ function BlindTestView() {
     try {
       const payload = nextSettings.sourceType === 'external'
         ? { source_type: 'external', tracks: nextSettings.tracks }
-        : { source_type: 'library', sources: nextSettings.sources, styles: nextSettings.styles, genres: nextSettings.genres }
+        : {
+          source_type: 'library', sources: nextSettings.sources,
+          styles: nextSettings.styles, genres: nextSettings.genres,
+          exclude_styles: nextSettings.excludeStyles, exclude_genres: nextSettings.excludeGenres,
+        }
       const data = await createMultiplayerSession({
         ...payload,
         mode: nextSettings.mode,
@@ -252,6 +259,8 @@ function BlindTestView() {
           sources: nextSettings.sources,
           styles: nextSettings.styles,
           genres: nextSettings.genres,
+          exclude_styles: nextSettings.excludeStyles,
+          exclude_genres: nextSettings.excludeGenres,
           mode: nextSettings.mode,
           question_count: nextSettings.questionCount,
           choices_count: nextSettings.choicesCount,
@@ -340,7 +349,6 @@ function BlindTestView() {
       <div className="flex gap-1 border-b border-gray-200">
         {[
           { key: 'setup', label: 'Jouer' },
-          { key: 'multiplayer', label: 'Session' },
           { key: 'stats', label: 'Mes stats' },
         ].map((tab) => (
           <button
@@ -361,20 +369,31 @@ function BlindTestView() {
       {phase === 'stats' && <BlindTestStats role={role} />}
 
       {phase === 'setup' && (
-        <BlindTestSetup onStart={launchRound} starting={starting} error={error} />
-      )}
-
-      {phase === 'multiplayer' && (
         mpSession ? (
           <MultiplayerSession
             initialCode={mpSession.code}
             hostToken={mpSession.hostToken}
             onExit={() => setMpSession(null)}
           />
-        ) : isAdmin ? (
-          <BlindTestSetup onStart={launchMultiplayerSession} starting={mpStarting} error={mpError} />
+        ) : multiplayer && !isAdmin ? (
+          <div>
+            <button
+              type="button"
+              onClick={() => setMultiplayer(false)}
+              className="text-sm text-gray-500 hover:text-gray-700 underline"
+            >
+              ← Retour aux réglages
+            </button>
+            <MultiplayerSession onExit={() => setMultiplayer(false)} />
+          </div>
         ) : (
-          <MultiplayerSession />
+          <BlindTestSetup
+            multiplayer={multiplayer}
+            onMultiplayerChange={setMultiplayer}
+            onStart={multiplayer ? launchMultiplayerSession : launchRound}
+            starting={multiplayer ? mpStarting : starting}
+            error={multiplayer ? mpError : error}
+          />
         )
       )}
     </div>

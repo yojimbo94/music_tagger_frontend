@@ -46,7 +46,7 @@ function MultiplayerSession({ initialCode = '', hostToken = null, onExit }) {
   useEffect(() => { codeRef.current = code }, [code])
   useEffect(() => { pidRef.current = pid }, [pid])
 
-  const { join, start, answer, restart, leave } = useMultiplayerSocket({
+  const { join, start, answer, skip, restart, leave } = useMultiplayerSocket({
     onLobby: (data) => setParticipants(data.participants || []),
     onQuestion: (q) => {
       setQuestion(q)
@@ -61,6 +61,10 @@ function MultiplayerSession({ initialCode = '', hostToken = null, onExit }) {
         reveal: data.reveal,
         isCorrect: data.per_participant.find((p) => p.pid === pidRef.current)?.correct ?? false,
       }])
+    },
+    // Titre passé par l'hôte : la question suivante (ou la fin) arrive juste après.
+    onSkipped: (data) => {
+      setHistory((h) => [...h, { reveal: data.reveal, isCorrect: false, skipped: true }])
     },
     onFinished: (data) => {
       setFinalScoreboard(data.scoreboard || [])
@@ -115,8 +119,15 @@ function MultiplayerSession({ initialCode = '', hostToken = null, onExit }) {
     }
   }, [start, code, hostToken])
 
+  const questionIdRef = useRef(null)
+  useEffect(() => { questionIdRef.current = question?.id ?? null }, [question])
+
+  const handleSkip = useCallback(() => {
+    skip(codeRef.current, hostToken).catch((err) => setError(err.message))
+  }, [skip, hostToken])
+
   const handleAnswer = useCallback((choiceId) => {
-    answer(codeRef.current, pidRef.current, choiceId).catch(() => {})
+    answer(codeRef.current, pidRef.current, choiceId, questionIdRef.current).catch(() => {})
   }, [answer])
 
   const handleReplay = useCallback(async () => {
@@ -260,6 +271,7 @@ function MultiplayerSession({ initialCode = '', hostToken = null, onExit }) {
             progress={progress}
             revealData={revealData}
             onAnswer={handleAnswer}
+            onSkip={hostToken ? handleSkip : null}
           />
         ) : (
           <div className="text-center text-gray-500 py-10">En attente de la prochaine question…</div>

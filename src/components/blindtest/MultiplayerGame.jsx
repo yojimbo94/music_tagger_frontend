@@ -3,6 +3,7 @@ import { useHiddenPlayer } from '../../hooks/useHiddenPlayer'
 import { resolvePlaybackId } from '../../utils/media'
 import ChoiceCard from './ChoiceCard'
 import SearchAnswer from './SearchAnswer'
+import PlaybackStatus from './PlaybackStatus'
 
 function gridCols(count, large) {
   // En grand format, on reste sur 2 colonnes max même avec beaucoup de choix
@@ -24,13 +25,15 @@ function gridCols(count, large) {
  * repart d'un état local frais sans avoir besoin d'un effect pour le
  * réinitialiser explicitement.
  */
-function MultiplayerGame({ question, mode, large, searchPool, myPid, progress, revealData, onAnswer }) {
+function MultiplayerGame({ question, mode, large, searchPool, myPid, progress, revealData, onAnswer, onSkip }) {
   const [selectedId, setSelectedId] = useState(null)
   const [timeLeft, setTimeLeft] = useState(() => (
     question.deadline ? Math.max(0, question.deadline - Date.now() / 1000) : null
   ))
-  const player = useHiddenPlayer(70)
+  const { controls: player, status: playbackStatus } = useHiddenPlayer(70)
+  const playbackMissing = !resolvePlaybackId(question.playback.source, question.playback.source_track_id)
   const answered = selectedId != null
+  const [skipping, setSkipping] = useState(false)
   const revealed = !!revealData
 
   // Charge/joue la track une fois par montage (= par question, cf. `key` ci-dessus).
@@ -74,16 +77,11 @@ function MultiplayerGame({ question, mode, large, searchPool, myPid, progress, r
         <p className="text-gray-500 text-sm">
           {mode === 'year' ? 'De quelle année est ce titre ?' : 'Quel est ce titre ?'}
         </p>
-        {!revealed && timeLeft != null && (
-          <p className={`text-sm mt-1 font-medium ${timeLeft <= 3 ? 'text-red-500' : 'text-gray-400'}`}>{Math.ceil(timeLeft)}s</p>
-        )}
-        {!revealed && (
-          <p className="text-xs text-gray-400 mt-2">
-            {progress?.answered ?? 0} / {progress?.total_connected ?? '?'} ont répondu
-          </p>
-        )}
-        {revealed && (
-          <div className="mt-3 text-sm text-gray-700 animate-fadeIn">
+        {/* Emplacements de hauteur fixe : l'état de lecture puis la réponse à sa
+            place, et le reste gardé invisible au reveal — rien ne bouge en dessous. */}
+        <div className="mt-3 min-h-[2.75rem]">
+          {revealed ? (
+          <div className="text-sm text-gray-700 animate-fadeIn">
             <span className="font-medium">{revealData.reveal.title}</span>
             {revealData.reveal.artist && <span> — {revealData.reveal.artist}</span>}
             {revealData.reveal.year ? <span className="text-gray-400"> ({revealData.reveal.year})</span> : null}
@@ -98,7 +96,32 @@ function MultiplayerGame({ question, mode, large, searchPool, myPid, progress, r
               </a>
             )}
           </div>
+          ) : (
+            <PlaybackStatus status={playbackStatus} missing={playbackMissing} />
+          )}
+        </div>
+        {onSkip && (
+          <button
+            type="button"
+            disabled={skipping || revealed}
+            onClick={() => { setSkipping(true); onSkip() }}
+            className={`h-7 disabled:opacity-50 ${revealed ? 'invisible' : ''} ${
+              playbackMissing || ['error', 'stalled'].includes(playbackStatus.state)
+                ? 'px-3 rounded-md bg-gray-800 text-white text-xs font-medium hover:bg-gray-700'
+                : 'text-xs text-gray-400 hover:text-gray-600 underline'
+            }`}
+          >
+            Passer ce titre pour tout le monde
+          </button>
         )}
+        <div className={revealed ? 'invisible' : ''}>
+          {timeLeft != null && (
+            <p className={`text-sm mt-1 font-medium ${timeLeft <= 3 ? 'text-red-500' : 'text-gray-400'}`}>{Math.ceil(timeLeft)}s</p>
+          )}
+          <p className="text-xs text-gray-400 mt-2">
+            {progress?.answered ?? 0} / {progress?.total_connected ?? '?'} ont répondu
+          </p>
+        </div>
       </div>
 
       {mode === 'search' ? (

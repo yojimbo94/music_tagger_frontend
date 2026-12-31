@@ -6,7 +6,13 @@ import Tag from './Tag'
  * avec possibilité de créer une valeur qui n'existe pas encore.
  * Réutilisé pour le tag manuel (TrackDetailsModal) et la liste d'alertes (SettingsView).
  */
-function TagPicker({ value, onChange, suggestions = [], placeholder = 'Ajouter un tag...', disabled = false }) {
+const TONES = {
+  blue: { chip: 'bg-blue-100', remove: 'text-blue-600 hover:text-blue-800' },
+  red: { chip: 'bg-red-100', remove: 'text-red-600 hover:text-red-800' },
+}
+
+function TagPicker({ value, onChange, suggestions = [], placeholder = 'Ajouter un tag...', disabled = false, tone = 'blue' }) {
+  const colors = TONES[tone] || TONES.blue
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
 
@@ -32,13 +38,15 @@ function TagPicker({ value, onChange, suggestions = [], placeholder = 'Ajouter u
     <div className="relative">
       <div className="flex flex-wrap gap-1 mb-2">
         {value.map(tag => (
-          <div key={tag} className="flex items-center bg-blue-100 rounded-full pl-2 pr-1 py-0.5">
-            <Tag tag={tag} />
+          <div key={tag} className={`flex items-center ${colors.chip} rounded-full pl-2 pr-1 py-0.5`}>
+            {tone === 'red'
+              ? <span className="px-2 py-1 text-xs whitespace-nowrap text-red-800 line-through decoration-red-400">{tag}</span>
+              : <Tag tag={tag} />}
             {!disabled && (
               <button
                 type="button"
                 onClick={() => removeTag(tag)}
-                className="ml-1 text-blue-600 hover:text-blue-800 text-xs"
+                className={`ml-1 ${colors.remove} text-xs`}
               >
                 ×
               </button>

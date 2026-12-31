@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 // Chargement paresseux et partagé (une seule fois par page) des deux SDK externes
 // nécessaires pour piloter la lecture (play/pause/volume) depuis du JS plutôt que
@@ -69,6 +69,33 @@ function safeCall(obj, method, ...args) {
 
 const FADE_STEPS = 12
 
+// Sans début de lecture au bout de ce délai, on signale que le titre ne démarre
+// pas (souvent : indisponible dans le pays, sans que le lecteur renvoie d'erreur).
+const STALL_MS = 10000
+
+// Messages d'erreur, volontairement sans « vidéo », « YouTube » ni « Spotify » :
+// la source du titre serait un indice pendant le blind test.
+const UNREADABLE = 'le lecteur n\'arrive pas à lire ce titre'
+const INVALID_ID = 'identifiant du titre invalide'
+
+// Codes d'erreur de l'API iFrame YouTube (événement onError).
+const YOUTUBE_ERRORS = {
+  2: INVALID_ID,
+  5: UNREADABLE,
+  100: 'titre introuvable (supprimé ou privé)',
+  101: 'lecture intégrée interdite, ou titre bloqué dans ce pays',
+  150: 'lecture intégrée interdite, ou titre bloqué dans ce pays',
+  153: 'lecture intégrée refusée sur ce site',
+}
+
+// Codes d'erreur de l'iFrame API Spotify (événement error, `data.code`).
+const SPOTIFY_ERRORS = {
+  invalid_uri: INVALID_ID,
+  playback_error: UNREADABLE,
+}
+
+const IDLE = { state: 'idle', type: null, message: null }
+
 // Fenêtre dans laquelle on tire le point de départ aléatoire d'une vidéo YouTube
 // (ni le tout début, ni trop proche de la fin) — Spotify le fait déjà de son
 // côté (aperçu centré sur un extrait), on réplique le même esprit ici.
@@ -87,6 +114,11 @@ const RANDOM_START_MIN_DURATION = 25 // en dessous, la vidéo est trop courte po
  * programmatique (contrairement à YouTube) — le curseur de volume n'a donc
  * d'effet réel que sur les tracks YouTube ; côté Spotify seuls play/pause sont
  * garantis (le fade-out se traduit par un arrêt franc, pas un fondu audio).
+ *
+ * `status` dit où en est le titre demandé : `idle`, `loading`, `playing`,
+ * `stalled` (rien après STALL_MS) ou `error` (avec `message`), et son `type`
+ * (`youtube`/`spotify`). Les événements d'un lecteur qui n'est plus le lecteur
+ * actif sont ignorés.
  */
 export function useHiddenPlayer(initialVolume = 70) {
   const containerRef = useRef(null)
@@ -103,6 +135,37 @@ export function useHiddenPlayer(initialVolume = 70) {
   const fadeTimerRef = useRef(null)
   const pendingRef = useRef(null) // { type, id } demandé avant que le SDK correspondant soit prêt
   const pendingRandomSeekRef = useRef(false) // démarre la prochaine vidéo YouTube à un instant aléatoire
+
+  const [status, setStatus] = useState(IDLE)
+  const requestedTypeRef = useRef(null) // type du dernier titre demandé (même avant que son SDK soit prêt)
+  const stallTimerRef = useRef(null)
+
+  const markPlaying = useCallback((type) => {
+    if (requestedTypeRef.current !== type) return
+    clearTimeout(stallTimerRef.current)
+    setStatus((s) => (s.state === 'playing' ? s : { state: 'playing', type, message: null }))
+  }, [])
+
+  const markError = useCallback((type, message) => {
+    if (requestedTypeRef.current !== type) return
+    clearTimeout(stallTimerRef.current)
+    setStatus({ state: 'error', type, message })
+  }, [])
+
+  const startLoading = useCallback((type) => {
+    requestedTypeRef.current = type
+    clearTimeout(stallTimerRef.current)
+    setStatus({ state: 'loading', type, message: null })
+    stallTimerRef.current = setTimeout(() => {
+      setStatus((s) => (s.state === 'loading' && s.type === type ? { ...s, state: 'stalled' } : s))
+    }, STALL_MS)
+  }, [])
+
+  const resetStatus = useCallback(() => {
+    requestedTypeRef.current = null
+    clearTimeout(stallTimerRef.current)
+    setStatus(IDLE)
+  }, [])
 
   useEffect(() => {
     const container = document.createElement('div')
@@ -131,6 +194,7 @@ export function useHiddenPlayer(initialVolume = 70) {
 
     return () => {
       clearInterval(fadeTimerRef.current)
+      clearTimeout(stallTimerRef.current)
       safeCall(ytPlayerRef.current, 'destroy')
       container.remove()
     }
@@ -180,12 +244,19 @@ export function useHiddenPlayer(initialVolume = 70) {
             flushPending()
           },
           onStateChange: (event) => {
-            if (event.data === YT.PlayerState.PLAYING) maybeApplyRandomSeek()
+            if (event.data === YT.PlayerState.PLAYING) {
+              maybeApplyRandomSeek()
+              if (activeTypeRef.current === 'youtube') markPlaying('youtube')
+            }
+          },
+          onError: (event) => {
+            if (activeTypeRef.current !== 'youtube') return
+            markError('youtube', YOUTUBE_ERRORS[event.data] || UNREADABLE)
           }
         }
       })
     })
-  }, [flushPending, maybeApplyRandomSeek])
+  }, [flushPending, maybeApplyRandomSeek, markPlaying, markError])
 
   const ensureSpotify = useCallback(() => {
     if (spotifyControllerRef.current) return
@@ -197,17 +268,33 @@ export function useHiddenPlayer(initialVolume = 70) {
         (controller) => {
           spotifyControllerRef.current = controller
           spotifyReadyRef.current = true
+          // L'aperçu du titre précédent est toujours en pause quand on en charge
+          // un nouveau : une mise à jour « en lecture » vient donc du nouveau titre.
+          safeCall(controller, 'addListener', 'playback_started', () => {
+            if (activeTypeRef.current === 'spotify') markPlaying('spotify')
+          })
+          safeCall(controller, 'addListener', 'playback_update', (e) => {
+            const d = e?.data
+            if (activeTypeRef.current === 'spotify' && d && !d.isPaused && !d.isBuffering && d.position > 0) {
+              markPlaying('spotify')
+            }
+          })
+          safeCall(controller, 'addListener', 'error', (e) => {
+            if (activeTypeRef.current !== 'spotify') return
+            markError('spotify', SPOTIFY_ERRORS[e?.data?.code] || UNREADABLE)
+          })
           safeCall(controller, 'setVolume', volumeRef.current / 100)
           flushPending()
         }
       )
     })
-  }, [flushPending])
+  }, [flushPending, markPlaying, markError])
 
   /** Charge et joue immédiatement la track donnée, en coupant l'autre lecteur. */
   const load = useCallback(({ type, id }) => {
     clearInterval(fadeTimerRef.current)
     if (!type || !id) return
+    startLoading(type)
 
     if (activeTypeRef.current && activeTypeRef.current !== type) {
       if (activeTypeRef.current === 'youtube') safeCall(ytPlayerRef.current, 'stopVideo')
@@ -235,7 +322,7 @@ export function useHiddenPlayer(initialVolume = 70) {
         pendingRef.current = { type, id }
       }
     }
-  }, [ensureYouTube, ensureSpotify])
+  }, [ensureYouTube, ensureSpotify, startLoading])
 
   const pause = useCallback(() => {
     if (activeTypeRef.current === 'youtube') safeCall(ytPlayerRef.current, 'pauseVideo')
@@ -249,7 +336,8 @@ export function useHiddenPlayer(initialVolume = 70) {
     if (activeTypeRef.current === 'youtube') safeCall(ytPlayerRef.current, 'stopVideo')
     if (activeTypeRef.current === 'spotify') safeCall(spotifyControllerRef.current, 'pause')
     activeTypeRef.current = null
-  }, [])
+    resetStatus()
+  }, [resetStatus])
 
   const setVolume = useCallback((value) => {
     const v = Math.max(0, Math.min(100, value))
@@ -288,5 +376,11 @@ export function useHiddenPlayer(initialVolume = 70) {
     })
   }, [stop])
 
-  return { load, pause, stop, setVolume, fadeOutAndStop }
+  // Objet stable (les fonctions ne changent pas) : le passer en dépendance d'un
+  // effet ne le relance pas à chaque changement de `status`.
+  const controls = useMemo(
+    () => ({ load, pause, stop, setVolume, fadeOutAndStop }),
+    [load, pause, stop, setVolume, fadeOutAndStop]
+  )
+  return { ...controls, controls, status }
 }
