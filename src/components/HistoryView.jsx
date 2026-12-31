@@ -3,6 +3,7 @@ import { getProcessingRuns, getProcessingRunTracks } from '../api/client'
 import { useApp } from '../context/AppContext'
 import TracksTable from './TracksTable'
 import TrackDetailsModal from './TrackDetailsModal'
+import RunRecommendations from './RunRecommendations'
 
 function formatDate(iso) {
   if (!iso) return '—'
@@ -59,6 +60,7 @@ function HistoryView({ isAdmin }) {
   const [loadingTracks, setLoadingTracks] = useState(false)
   const [selectedTrack, setSelectedTrack] = useState(null)
   const [sortConfig, setSortConfig] = useState({ key: 'date', direction: 'desc' })
+  const [view, setView] = useState('tracks') // 'tracks' | 'recommendations'
 
   useEffect(() => {
     (async () => {
@@ -151,8 +153,27 @@ function HistoryView({ isAdmin }) {
         <RunPicker runs={runs} selectedRunId={selectedRunId} onSelect={setSelectedRunId} />
       </div>
 
-      <div className="lg:col-span-3">
-        {loadingTracks ? (
+      <div className="lg:col-span-3 space-y-3">
+        <div className="flex gap-1 border-b border-gray-200">
+          {[
+            { key: 'tracks', label: 'Titres trouvés' },
+            { key: 'recommendations', label: 'Playlist du jour' },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setView(tab.key)}
+              className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
+                view === tab.key ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-700'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        {view === 'recommendations' ? (
+          <RunRecommendations key={selectedRunId} runId={selectedRunId} isAdmin={isAdmin} />
+        ) : loadingTracks ? (
           <div className="flex justify-center items-center h-64">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500"></div>
           </div>

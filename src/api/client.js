@@ -166,6 +166,20 @@ export function getProcessingRunTracks(runId) {
   return request(`/api/processing/runs/${runId}/tracks`).then((d) => d.tracks || [])
 }
 
+// Recommandations Discogs (« playlist du jour ») d'un passage : un élément par
+// titre trouvé, `recommendations` null tant qu'elles ne sont pas générées.
+export function getRunRecommendations(runId) {
+  return request(`/api/processing/runs/${runId}/recommendations`).then((d) => d.seeds || [])
+}
+
+// (Re)tire au sort les 8 recommandations d'un titre (admin, ~15 s).
+export function generateRecommendations(releaseId, strategy = 'random') {
+  return request(`/api/recommendations/${releaseId}/generate`, {
+    method: 'POST',
+    body: JSON.stringify({ strategy })
+  })
+}
+
 export function getStyles() {
   return request('/api/styles').then((d) => d.styles || [])
 }
