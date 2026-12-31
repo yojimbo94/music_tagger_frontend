@@ -172,6 +172,11 @@ export function getRunRecommendations(runId) {
   return request(`/api/processing/runs/${runId}/recommendations`).then((d) => d.seeds || [])
 }
 
+// Relance la recherche Spotify / YouTube Music des recommandations d'un titre (admin).
+export function matchRecommendations(releaseId) {
+  return request(`/api/recommendations/${releaseId}/match`, { method: 'POST' })
+}
+
 // (Re)tire au sort les 8 recommandations d'un titre (admin, ~15 s).
 export function generateRecommendations(releaseId, strategy = 'random') {
   return request(`/api/recommendations/${releaseId}/generate`, {

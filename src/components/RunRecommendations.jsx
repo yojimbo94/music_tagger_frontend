@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ExternalLink, Loader2, RefreshCw } from 'lucide-react'
-import { generateRecommendations, getRunRecommendations } from '../api/client'
+import { generateRecommendations, getRunRecommendations, matchRecommendations } from '../api/client'
 import { useApp } from '../context/AppContext'
 
 function formatDuration(seconds) {
@@ -11,6 +11,38 @@ function formatDuration(seconds) {
 const PICKED_FROM = {
   Main: null,
   TrackAppearance: 'compilation',
+}
+
+const SERVICES = [
+  { key: 'spotify', label: 'Spotify' },
+  { key: 'ytmusic', label: 'YouTube' },
+]
+
+const MATCH_STYLE = {
+  found: 'border-green-200 bg-green-50 text-green-800',
+  doubtful: 'border-amber-200 bg-amber-50 text-amber-800',
+  not_found: 'border-gray-200 bg-gray-50 text-gray-400',
+}
+
+// Résultat de la recherche d'un titre sur un service : trouvé (avec le score de
+// confiance), douteux (à vérifier), introuvable, ou pas encore cherché.
+function MatchBadge({ label, match }) {
+  if (!match) {
+    return <span className="rounded border border-dashed border-gray-200 px-1.5 py-0.5 text-[11px] text-gray-300">{label} …</span>
+  }
+  const text = match.status === 'not_found'
+    ? `${label} : introuvable`
+    : `${label} ${match.status === 'doubtful' ? '?' : '✓'} ${match.score} %`
+  const found = match.title ? `${match.artists || ''} – ${match.title}${match.kind === 'video' ? ' (vidéo)' : ''}` : null
+  const tooltip = match.status === 'not_found'
+    ? (found ? `Meilleur résultat, écarté : ${found} (${match.score ?? 0} %)` : 'Aucun résultat')
+    : `${match.status === 'doubtful' ? 'À vérifier' : 'Trouvé'} : ${found}`
+  const className = `rounded border px-1.5 py-0.5 text-[11px] whitespace-nowrap ${MATCH_STYLE[match.status]}`
+  return match.url && match.status !== 'not_found' ? (
+    <a href={match.url} target="_blank" rel="noopener noreferrer" title={tooltip} className={`${className} hover:underline`}>{text}</a>
+  ) : (
+    <span title={tooltip} className={className}>{text}</span>
+  )
 }
 
 function RecommendationRow({ item }) {
@@ -35,6 +67,9 @@ function RecommendationRow({ item }) {
           {duration && <span className="text-gray-400"> ({duration})</span>}
         </div>
         <div className="truncate text-xs text-gray-500" title={details}>{details}</div>
+        <div className="mt-1 flex flex-wrap gap-1">
+          {SERVICES.map((s) => <MatchBadge key={s.key} label={s.label} match={item.matches?.[s.key]} />)}
+        </div>
       </div>
       {item.discogs_url && (
         <a
@@ -63,7 +98,7 @@ function Group({ title, items }) {
   )
 }
 
-function SeedCard({ seed, isAdmin, busy, onGenerate }) {
+function SeedCard({ seed, isAdmin, busy, onGenerate, onMatch }) {
   const recs = seed.recommendations
   const artistItems = recs?.items?.filter((i) => i.origin === 'artist') || []
   const labelItems = recs?.items?.filter((i) => i.origin === 'label') || []
@@ -92,7 +127,7 @@ function SeedCard({ seed, isAdmin, busy, onGenerate }) {
           <div className="flex flex-shrink-0 items-center gap-2">
             {busy ? (
               <span className="flex items-center gap-1 text-xs text-gray-500">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Tirage…
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> {busy === 'match' ? 'Recherche…' : 'Tirage…'}
               </span>
             ) : recs?.status === 'done' ? (
               <>
@@ -111,6 +146,14 @@ function SeedCard({ seed, isAdmin, busy, onGenerate }) {
                   title="Titres du label pris parmi les disques les plus recherchés"
                 >
                   Label : les plus populaires
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onMatch(seed.release_id)}
+                  className="text-xs text-gray-500 hover:text-gray-700"
+                  title="Chercher à nouveau ces titres sur Spotify et YouTube Music"
+                >
+                  Relancer la recherche
                 </button>
               </>
             ) : (
@@ -167,6 +210,20 @@ function RunRecommendations({ runId, isAdmin }) {
     return () => { cancelled = true }
   }, [load, addNotification])
 
+  const [matching, setMatching] = useState(null)
+
+  const rematch = useCallback(async (releaseId) => {
+    setMatching(releaseId)
+    try {
+      await matchRecommendations(releaseId)
+      setSeeds(await load())
+    } catch (err) {
+      addNotification('error', `Recherche : ${err.message}`)
+    } finally {
+      setMatching(null)
+    }
+  }, [load, addNotification])
+
   const generate = useCallback(async (releaseIds, strategy) => {
     setBusy((b) => new Set([...b, ...releaseIds]))
     // Un titre après l'autre : Discogs limite à une requête par seconde.
@@ -206,12 +263,19 @@ function RunRecommendations({ runId, isAdmin }) {
 
   const missing = seeds.filter((s) => s.recommendations?.status !== 'done').map((s) => s.release_id)
   const total = seeds.reduce((n, s) => n + (s.recommendations?.items?.length || 0), 0)
+  const items = seeds.flatMap((s) => s.recommendations?.items || [])
+  const foundOn = (service) => items.filter((i) => i.matches?.[service]?.status === 'found').length
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-gray-600">
           {total} titre{total > 1 ? 's' : ''} recommandé{total > 1 ? 's' : ''} à partir de {seeds.length} titre{seeds.length > 1 ? 's' : ''} trouvé{seeds.length > 1 ? 's' : ''}
+          {total > 0 && (
+            <span className="text-gray-400">
+              {' · '}{SERVICES.map((sv) => `${sv.label} : ${foundOn(sv.key)}/${total}`).join(' · ')}
+            </span>
+          )}
         </p>
         {isAdmin && missing.length > 0 && (
           <button
@@ -229,8 +293,9 @@ function RunRecommendations({ runId, isAdmin }) {
           key={seed.release_id}
           seed={seed}
           isAdmin={isAdmin}
-          busy={busy.has(seed.release_id)}
+          busy={matching === seed.release_id ? 'match' : busy.has(seed.release_id)}
           onGenerate={(releaseId, strategy) => generate([releaseId], strategy)}
+          onMatch={rematch}
         />
       ))}
     </div>
